@@ -185,3 +185,18 @@ test('the rollup reads each source once, with no request per day', async () => {
   const sleepPaths = [...h.hits.keys()].filter((p) => p.startsWith('/sparky/sleep'));
   assert.deepEqual(sleepPaths.sort(), ['/sparky/sleep', '/sparky/sleep/analytics', ...Object.keys(SCIENCE)].sort());
 });
+
+test('vitals and the daily summary carry the night\'s overnight HRV next to the day\'s', async () => {
+  const v = await h.callJson('get_vitals_trend', { days: 7 });
+  const byDate = Object.fromEntries(v.entries.map((e) => [e.date, e]));
+  assert.deepEqual([byDate[day(0)].hrvAvgMs, byDate[day(0)].overnightHrvMs], [60, 70]);
+  // The longest row on a date is the night, not a short one beside it.
+  assert.equal(byDate[day(1)].overnightHrvMs, 71);
+  // Absent, not 0, on a night without a reading.
+  assert.ok(!('overnightHrvMs' in byDate[day(4)]));
+
+  const s = await h.callJson('get_daily_summary', { days: 5 });
+  const row = (d) => s.entries.find((e) => e.date === d);
+  assert.deepEqual([row(day(2)).hrvAvgMs, row(day(2)).overnightHrvMs], [60, 72]);
+  assert.equal(row(day(4)).overnightHrvMs, null);
+});
