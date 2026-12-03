@@ -72,6 +72,15 @@ training and nutrition data instead of you pasting it in:
   distance (`metres`, `distanceKm`), a machine's `resistanceLevel`, the
   `bands` a set was done with and cluster sets come through in
   `get_recent_workouts`.
+- From openGym v1.4.6, `preview_next_session` opens each set at the heaviest
+  load your gym's dumbbells or weight stack can make, at or under the planned
+  weight; it uses your own warm-up ramp; and it no longer restarts double or
+  steady progression when a set is added or dropped. In `get_muscle_volume`, a one-arm or
+  one-leg set with one side ticked counts as half a set, and with a rotation
+  and "Workouts per week" set, planned sets are scaled to a week. A
+  rest-pause set's first set is now part of the work set, not a warm-up. In
+  `get_weekly_schedule`, a day picked for a session the rotation already did
+  stays `pinned` until that day's week trains it.
 - Across the openGym tools, volume and top sets count work sets only:
   warm-up sets are left out, drop-set drops are included, and unilateral
   sets logged per side are read one side at a time, the same as openGym's

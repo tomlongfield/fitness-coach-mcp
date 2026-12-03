@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VENDOR_TAG = 'v1.4.5';
+const VENDOR_TAG = 'v1.4.6';
 const tag = process.argv[2] || VENDOR_TAG;
 const BASE = `https://raw.githubusercontent.com/DuarteSantos8/openGym/${tag}/`;
 const LIB = 'frontend/src/lib/';
