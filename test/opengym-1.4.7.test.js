@@ -7,6 +7,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startHarness } from './helpers.js';
+import { e1rmSpread } from '../lib/vendor/opengym/onerm.js';
 
 const DAY = 86400e3;
 const isoDaysFromNow = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
@@ -18,8 +19,10 @@ function state() {
   return {
     unit: 'kg',
     bands: [{ id: 'b1', name: 'Red', kg: 10 }, { id: 'b2', name: 'Black', kg: 25 }],
+    // Pinned in Stats (1.4.7), in the order picked; a repeat is dropped.
+    keyLifts: ['2318', '0043', '2318'],
     routines: [{
-      id: 'r1', name: 'Squat day',
+      id: 'r1', name: 'Squat day', note: 'Strict rests',
       ex: [
         { id: '0043', sets: 3, mode: 'reps', reps: 5, weight: 80, prog: 'wendler', tm: 100, tmU: 'kg' },
         { id: '0577', sets: 3, mode: 'reps', reps: 8, weight: 60, prog: 'off', backoff: true, backoffPct: 85, backoffReps: 10, failureSets: 'all' },
@@ -40,7 +43,14 @@ function state() {
     }, {
       id: 'w2', d: isoDaysFromNow(-2), name: 'Squat day', routineId: 'r1', start: t1, end: t1 + 3600e3,
       // A heavier band for fewer reps.
-      entries: [{ id: '0294', sets: [{ w: 0, r: 12, done: true, bands: ['b2'] }] }],
+      entries: [
+        { id: '0294', sets: [{ w: 0, r: 12, done: true, bands: ['b2'] }] },
+        // A 5/3/1 session stamped in its fourth week, the deload.
+        { id: '0032', target: { prog: 'wendler', tm: 120, tmU: 'kg', wk: 3, rowWeights: [48, 60, 72] }, sets: [
+          { w: 48, r: 5, done: true }, { w: 60, r: 5, done: true }, { w: 72, r: 5, done: true }] },
+        // Accumulation, its light phase.
+        { id: '0025', target: { prog: 'accumulation', tm: 80, tmU: 'kg', ph: 'acc' }, sets: [{ w: 52, r: 12, done: true }] },
+      ],
     }],
   };
 }
@@ -82,4 +92,55 @@ test("a heavier band for fewer reps reads as up when every band has a resistance
   const [latest] = await h.callJson('get_recent_workouts', { limit: 1 });
   const [set] = latest.exercises.find((e) => e.exerciseId === '0294').sets;
   assert.equal(set.vsLast?.dir, 'up', JSON.stringify(set));
+});
+
+test('a routine carries its note, in the routines and the preview', async () => {
+  const routines = await h.callJson('get_current_routines');
+  assert.equal(routines.find((r) => r.id === 'r1').note, 'Strict rests');
+  assert.equal(routines.find((r) => r.id === 'r2').note, undefined);
+  const preview = await h.callJson('preview_next_session', { routineId: 'r1' });
+  assert.equal(preview.routineNote, 'Strict rests');
+});
+
+test('the lift summary leads with the key lifts, in the order picked, and names them', async () => {
+  const summary = await h.callJson('get_lift_progression_summary', { days: 30 });
+  assert.deepEqual(summary.keyLifts.map((k) => k.exerciseId), ['2318', '0043']);
+  // Pinned but not trained in the window: listed, with its name.
+  assert.ok(summary.keyLifts[1].exerciseName);
+  assert.equal(summary.exercises[0].exerciseId, '2318');
+  assert.equal(summary.exercises[0].keyLift, true);
+  assert.ok(summary.exercises.slice(1).every((e) => !e.keyLift));
+});
+
+test('a session on a training max says which rule, TM, week or phase it ran on', async () => {
+  const [wendler] = (await h.callJson('get_exercise_history', { exerciseId: '0032' })).occurrences;
+  assert.deepEqual(wendler.trainingMax, { rule: '5/3/1', tm: 120, unit: 'kg', week: 4, deload: true });
+  const [acc] = (await h.callJson('get_exercise_history', { exerciseId: '0025' })).occurrences;
+  assert.deepEqual(acc.trainingMax, { rule: 'Accumulation / intensification', tm: 80, unit: 'kg', phase: 'accumulation' });
+  const [plain] = (await h.callJson('get_exercise_history', { exerciseId: '2318' })).occurrences;
+  assert.equal(plain.trainingMax, undefined);
+  const summary = await h.callJson('get_lift_progression_summary', { days: 30 });
+  assert.equal(summary.exercises.find((e) => e.exerciseId === '0032').occurrences[0].trainingMax.week, 4);
+});
+
+test("an exercise's history gives each estimated 1RM its range; the summary stays lean", async () => {
+  const [occ] = (await h.callJson('get_exercise_history', { exerciseId: '2318' })).occurrences;
+  assert.deepEqual(occ.estimated1RMRange, e1rmSpread({ est: 76, w: 60, r: 8 }, 'epley'));
+  assert.ok(occ.estimated1RMRange.low < 76 && occ.estimated1RMRange.high > 76);
+  const summary = await h.callJson('get_lift_progression_summary', { days: 30 });
+  assert.equal(summary.exercises.find((e) => e.exerciseId === '2318').occurrences[0].estimated1RMRange, undefined);
+});
+
+test('a rest-pause top set counts the reps before its bursts', async () => {
+  const [occ] = (await h.callJson('get_exercise_history', { exerciseId: '2318' })).occurrences;
+  assert.equal(occ.topWeight, 60);
+  assert.equal(occ.topReps, 8);
+});
+
+test("a date's preview names the other routines picked for it", async () => {
+  const preview = await h.callJson('preview_next_session', { date: twoRoutineDay });
+  assert.equal(preview.routineId, 'r1');
+  assert.deepEqual(preview.alsoPlanned, [{ routineId: 'r2', routineName: 'Run' }]);
+  const one = await h.callJson('preview_next_session', { routineId: 'r1' });
+  assert.equal(one.alsoPlanned, undefined);
 });

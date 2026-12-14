@@ -71,6 +71,7 @@ const ENTRY_MODULES = [
   'deload-cycle.js',
   'daily-form.js',
   'counted-log.js',
+  'key-lifts.js',
 ];
 
 const IMPORT_RE = /^\s*(?:import|export)\s[^'";]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|^\s*import\s*['"]([^'"]+)['"]/gm;

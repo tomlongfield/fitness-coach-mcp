@@ -92,7 +92,13 @@ training and nutrition data instead of you pasting it in:
   lists them all. A set's `vsLast` counts its bands when every band has a
   resistance (a heavier band for fewer reps can be up), and a rest-pause
   set's estimated 1RM is read from its first set (60 kg × 8+4+2+1+1 is 8
-  reps), so such a set now has one.
+  reps), so such a set now has one, and its top set's reps are those 8 too.
+  `get_lift_progression_summary` lists the key lifts pinned in openGym's
+  Stats first (`keyLifts`, `keyLift: true`). A session run on a training max
+  carries `trainingMax` (5/3/1's week 4 is its deload, not a dip), and
+  `get_exercise_history` gives each estimated 1RM its range. A routine's
+  note comes through, and `preview_next_session` names the date's other
+  routines in `alsoPlanned`.
 - Across the openGym tools, volume and top sets count work sets only:
   warm-up sets are left out, drop-set drops are included, and unilateral
   sets logged per side are read one side at a time, the same as openGym's
