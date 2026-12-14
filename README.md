@@ -33,7 +33,10 @@ training and nutrition data instead of you pasting it in:
   24 to 48-hour half-life by muscle, plus retained strength for detraining), and
   structural balance is its Poliquin/Thibaudeau/ATG lift-ratio check.
   After upgrading openGym, run `npm run update-opengym-vendor` (edit
-  `VENDOR_TAG` in the script first) to re-sync it.
+  `VENDOR_TAG` in the script first) to re-sync it. Upstream is moving that
+  code to TypeScript: the script strips the types (Node 22.13 or later to
+  run it) and writes plain JavaScript, so the server itself still runs on
+  Node 20.
 - `get_workout_photos` — photos attached to openGym workouts, and
   progress photos filed under a day without one, returned as images,
   fetched from openGym's `/api/media/` only when called. Videos come back
@@ -81,6 +84,15 @@ training and nutrition data instead of you pasting it in:
   rest-pause set's first set is now part of the work set, not a warm-up. In
   `get_weekly_schedule`, a day picked for a session the rotation already did
   stays `pinned` until that day's week trains it.
+- From openGym v1.4.7, `preview_next_session` runs 5/3/1 and accumulation /
+  intensification on a training max (`planned` reads "3 × 5+ · TM 100 kg",
+  each set opens on its own weight, the last to failure "F"), back-off sets
+  at a share of the top set, sets to failure, and a hold on each rep
+  ("· hold 5 s"). A date can hold several routines: `get_weekly_schedule`
+  lists them all. A set's `vsLast` counts its bands when every band has a
+  resistance (a heavier band for fewer reps can be up), and a rest-pause
+  set's estimated 1RM is read from its first set (60 kg × 8+4+2+1+1 is 8
+  reps), so such a set now has one.
 - Across the openGym tools, volume and top sets count work sets only:
   warm-up sets are left out, drop-set drops are included, and unilateral
   sets logged per side are read one side at a time, the same as openGym's

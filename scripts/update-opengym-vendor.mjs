@@ -21,12 +21,23 @@
 // api/coach/core/streak.js). Such a file is copied to _upstream/<repo path>
 // and only the import specifiers that point at it are rewritten. A bare
 // (package) import still stops the script: that code needs a dependency.
+//
+// Since v1.4.7 upstream is moving lib/ to TypeScript one file at a time
+// (docs/dev/TYPESCRIPT.md), with only erasable syntax so Node can load it.
+// This server still supports Node 20, which cannot, so a .ts file has its
+// types stripped here (node:module's stripTypeScriptTypes, 'strip' mode:
+// types become whitespace, so lines and columns still match upstream) and is
+// written as .js; './x.ts' specifiers are rewritten to './x.js'. Type-only
+// imports vanish with the types, so src/types/ never enters the graph. An
+// entry or import naming x.js that upstream has since renamed to x.ts falls
+// back to the .ts file. Run this script with Node 22.13 or later.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const VENDOR_TAG = 'v1.4.6';
+const VENDOR_TAG = 'v1.4.7';
 const tag = process.argv[2] || VENDOR_TAG;
 const BASE = `https://raw.githubusercontent.com/DuarteSantos8/openGym/${tag}/`;
 const LIB = 'frontend/src/lib/';
@@ -64,23 +75,52 @@ const ENTRY_MODULES = [
 
 const IMPORT_RE = /^\s*(?:import|export)\s[^'";]*?from\s*['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|^\s*import\s*['"]([^'"]+)['"]/gm;
 
-async function fetchText(file) {
+async function fetchOnce(file) {
   const res = await fetch(BASE + file);
+  if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Failed to fetch ${BASE + file}: ${res.status}`);
   return res.text();
 }
 
-// Keyed by repo path (frontend/src/lib/queue.js, api/coach/core/streak.js).
-const files = new Map();
+// Returns [repo path actually found, text]: x.js falls back to x.ts.
+async function fetchModule(file) {
+  const text = await fetchOnce(file);
+  if (text !== null) return [file, text];
+  if (file.endsWith('.js')) {
+    const ts = file.replace(/\.js$/, '.ts');
+    const tsText = await fetchOnce(ts);
+    if (tsText !== null) return [ts, tsText];
+  }
+  throw new Error(`Failed to fetch ${BASE + file}: 404`);
+}
+
+const isTs = (file) => file.endsWith('.ts');
+if (process.emitWarning) {
+  // stripTypeScriptTypes warns that it is experimental on every run.
+  const emit = process.emitWarning.bind(process);
+  process.emitWarning = (w, ...rest) => (String(w).includes('stripTypeScriptTypes') ? undefined : emit(w, ...rest));
+}
+
+// Keyed by repo path (frontend/src/lib/queue.ts, api/coach/core/streak.js).
+const files = new Map(); // repo path -> code as written out (types stripped)
 const rewrites = new Map(); // repo path -> [[specifier, rewritten specifier]]
-const outPath = (repoPath) => (repoPath.startsWith(LIB) ? repoPath.slice(LIB.length) : `_upstream/${repoPath}`);
+const resolved = new Map(); // requested repo path -> repo path found (x.js -> x.ts)
+const outPath = (repoPath) => {
+  const p = repoPath.startsWith(LIB) ? repoPath.slice(LIB.length) : `_upstream/${repoPath}`;
+  return p.replace(/\.ts$/, '.js');
+};
 const queue = ENTRY_MODULES.map((f) => LIB + f);
+const edges = []; // [importer repo path, specifier, requested target repo path]
 while (queue.length) {
-  const file = queue.shift();
+  const want = queue.shift();
+  if (resolved.has(want)) continue;
+  if (/\.(tsx|jsx)$/.test(want)) throw new Error(`${want} is JSX, not vendorable as-is`);
+  const [file, raw] = await fetchModule(want);
+  resolved.set(want, file);
   if (files.has(file)) continue;
-  const text = await fetchText(file);
+  const text = isTs(file) ? stripTypeScriptTypes(raw, { mode: 'strip' }) : raw;
   files.set(file, text);
-  if (!file.endsWith('.js')) continue;
+  if (!/\.(js|ts)$/.test(file)) continue;
   // Comments are stripped first: prose like 'a switch from "40 total"' would
   // otherwise read as an import. Strings containing // are rare enough in
   // import lines that this crude strip is safe for the specifier scan.
@@ -93,10 +133,17 @@ while (queue.length) {
     let target = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
     if (target.startsWith('../')) throw new Error(`${file} imports ${spec}, outside the repo`);
     if (!path.posix.extname(target)) target += '.js';
-    let local = path.posix.relative(path.posix.dirname(outPath(file)), outPath(target));
-    if (!local.startsWith('../')) local = `./${local}`;
-    if (local !== spec) rewrites.set(file, [...(rewrites.get(file) || []), [spec, local]]);
+    edges.push([file, spec, target]);
     queue.push(target);
+  }
+}
+// Specifiers are rewritten once every target is known, since x.js may have
+// turned out to be x.ts.
+for (const [file, spec, target] of edges) {
+  let local = path.posix.relative(path.posix.dirname(outPath(file)), outPath(resolved.get(target)));
+  if (!local.startsWith('../')) local = `./${local}`;
+  if (local !== spec && !(rewrites.get(file) || []).some(([f]) => f === spec)) {
+    rewrites.set(file, [...(rewrites.get(file) || []), [spec, local]]);
   }
 }
 
@@ -111,13 +158,16 @@ for (const [file, original] of files) {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, text);
 }
-const rewritten = [...rewrites.keys()].map(outPath);
+const stripped = [...files.keys()].filter(isTs).map((f) => outPath(f).replace(/\.js$/, '.ts'));
+const moved = [...rewrites].filter(([, rs]) => rs.some(([, to]) => to.includes('_upstream/'))).map(([f]) => outPath(f));
 fs.writeFileSync(
   path.join(OUT_DIR, 'VERSION'),
-  `DuarteSantos8/openGym ${tag} — frontend/src/lib/, copied verbatim by scripts/update-opengym-vendor.mjs.\n` +
-    (rewritten.length
-      ? `Only change: imports leaving frontend/src/lib point into _upstream/, in ${rewritten.join(', ')}.\n`
+  `DuarteSantos8/openGym ${tag} — frontend/src/lib/, copied by scripts/update-opengym-vendor.mjs.\n` +
+    (stripped.length
+      ? `Upstream TypeScript is written out as .js with its types stripped (whitespace kept, so lines match), ` +
+        `and './x.ts' imports read './x.js': ${stripped.join(', ')}.\n`
       : '') +
-    'Do not edit these files by hand; re-run the script instead.\n'
+    (moved.length ? `Imports leaving frontend/src/lib point into _upstream/, in ${moved.join(', ')}.\n` : '') +
+    'Everything else is verbatim. Do not edit these files by hand; re-run the script instead.\n'
 );
 console.log(`Vendored ${files.size} files from openGym ${tag} into ${path.relative(process.cwd(), OUT_DIR)}`);

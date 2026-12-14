@@ -1,3 +1,4 @@
-DuarteSantos8/openGym v1.4.6 — frontend/src/lib/, copied verbatim by scripts/update-opengym-vendor.mjs.
-Only change: imports leaving frontend/src/lib point into _upstream/, in streak.js.
-Do not edit these files by hand; re-run the script instead.
+DuarteSantos8/openGym v1.4.7 — frontend/src/lib/, copied by scripts/update-opengym-vendor.mjs.
+Upstream TypeScript is written out as .js with its types stripped (whitespace kept, so lines match), and './x.ts' imports read './x.js': queue.ts, history.ts, muscles.ts, progression.ts, workout-model.ts, onerm.ts, recovery.ts, format.ts, day-pick.ts, history/modes.ts, history/effort.ts, history/labels.ts, history/new-exercise.ts, history/supersets.ts, history/lookups.ts, history/day-plan.ts, history/build-sets.ts, history/volume.ts, history/row-edit.ts, history/warmups.ts, history/metrics.ts, streak.ts, exercises.ts, dumbbells.ts, training-max.ts, plates.ts, i18n-core.ts, effort.ts, routines.ts, sync-merge.ts, finish-workout.ts, failure-selection.ts, rep-hold.ts, bar.ts, gym-marker.ts.
+Imports leaving frontend/src/lib point into _upstream/, in streak.js.
+Everything else is verbatim. Do not edit these files by hand; re-run the script instead.
