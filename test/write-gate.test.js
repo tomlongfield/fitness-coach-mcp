@@ -17,3 +17,7 @@ test('buildServer() leaves set_day_plan out even with ENABLE_WRITE_TOOLS set', a
   assert.ok(!tools.some((t) => t.name === 'set_day_plan'));
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true));
 });
+
+test('without the write tool the instructions say nothing about it', () => {
+  assert.doesNotMatch(h.client.getInstructions(), /set_day_plan/);
+});

@@ -59,6 +59,16 @@ test('the server sends instructions', () => {
   assert.match(h.client.getInstructions() ?? '', /work sets only/);
 });
 
+// claude.ai's coach reads only tool descriptions, so the rule that a plan
+// change needs the user's say-so lives in set_day_plan's own description
+// (and in the instructions too, for clients that read them).
+test('set_day_plan says it needs the user to ask for or approve the change', async () => {
+  const { tools } = await h.client.listTools();
+  const t = tools.find((x) => x.name === 'set_day_plan');
+  assert.match(t.description, /^Only when the user has asked for or approved this exact change/);
+  assert.match(h.client.getInstructions(), /set_day_plan only when the user has asked for or approved/);
+});
+
 // Tool definitions ride along in every conversation with the connector on.
 // Measured as what the model is given: name, description and input schema
 // (titles and annotations are for the client). The budget, 12,000
