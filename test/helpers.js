@@ -78,7 +78,9 @@ function fixtureExerciseEntries() {
 // answers 404 (an endpoint this SparkyFitness version doesn't have).
 // `puts` collects every PUT /api/data body; a PUT replaces the served state
 // and moves `rev` on, unless `conflictNext.n` is above 0, when it answers 409
-// with the current state and rev (openGym's stale-write answer).
+// with the current state and rev (openGym's stale-write answer). A
+// `conflictNext.state`/`.rev` set as well stands for another device's write:
+// it becomes the stored state the 409 answers with.
 export async function startHarness({ state = fixtureState(), routes = {} } = {}) {
   const hits = new Map();
   const failNext = new Map();
@@ -113,6 +115,8 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
       puts.push(body);
       if (conflictNext.n > 0) {
         conflictNext.n--;
+        if (conflictNext.state) state = conflictNext.state;
+        if (conflictNext.rev) rev = conflictNext.rev;
         res.writeHead(409, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ error: 'conflict', rev, state }));
       }
@@ -167,5 +171,7 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
     await client.close();
     await new Promise((resolve) => upstream.close(resolve));
   };
-  return { client, call, callJson, hits, failNext, sparky, puts, conflictNext, close };
+  // Serves `next` as openGym's stored state from now on, at `nextRev`.
+  const setState = (next, nextRev = 1) => { state = next; rev = nextRev; };
+  return { client, call, callJson, hits, failNext, sparky, puts, conflictNext, setState, close };
 }

@@ -1,6 +1,7 @@
 # Fitness coach MCP server
 
-A small, read-only bridge between a self-hosted fitness stack and Claude.
+A small bridge between a self-hosted fitness stack and Claude, read-only
+unless you turn on its one write tool (see "Optional: write access").
 Exposes seventeen tools over the Model Context Protocol, so Claude can pull live
 training and nutrition data instead of you pasting it in:
 
@@ -308,6 +309,29 @@ on your server), never in a commit to this public template, and `git pull`
 here never conflicts with it. See `lib/tools/local/README.md` for the
 pattern and a minimal example.
 
+## Optional: write access
+
+Set `ENABLE_WRITE_TOOLS=true` and the connector gains one tool that writes,
+`set_day_plan`: Claude can change openGym's plan for up to 14 dates at once
+(today or later), the same per-date change openGym's day sheet makes. A date
+gets one or more routines, becomes a rest day, or goes back to the weekly
+plan. The weekly template itself, routines and logged workouts are never
+touched. It's meant for rearranging a holiday week in conversation.
+
+- **One write per call.** Every date in a call is saved together, so moving
+  a session (one date rest, another the routine) never ends half done. The
+  answer shows each date's plan before and after, so Claude can undo it.
+- **Backups.** Before each write the whole openGym state is saved to
+  `data/opengym-backups/` (the newest 50 are kept). Nothing restores from
+  them automatically: they're there for you.
+- **No lost edits.** openGym refuses a write based on an older copy than it
+  holds. The connector then puts its change on top of openGym's newer copy
+  and tries once more. openGym records the change per date, so a phone that
+  syncs an older copy later doesn't undo it.
+
+Leave it unset for anything that imports `buildServer()` in-process and
+should stay read-only.
+
 ## 5. Put it behind a reverse proxy
 
 Two common patterns, depending on whether you're sharing a domain with
@@ -500,9 +524,9 @@ with your own actual context.
 
 ## What's deliberately left out
 
-- **No write access.** There's no `log_workout` or food-logging tool for
-  either service. If you want that later, it's a new tool plus a new scope
-  to think about for whichever API — not a small addition.
+- **Almost no write access.** The only write is the opt-in `set_day_plan`
+  (see "Optional: write access"). There's no `log_workout` or food-logging
+  tool for either service, and no editing routines or logged workouts.
 - **No SparkyFitness measurement data other than body/food/water.** No
   SparkyFitness progress photos (openGym's workout photos are exposed, via
   `get_workout_photos`, and only when that tool is called) and no exercise sessions
