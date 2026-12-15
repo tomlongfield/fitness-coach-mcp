@@ -76,10 +76,16 @@ function fixtureExerciseEntries() {
 // answers chosen paths with a test's own body: a key ending in "/" matches
 // every path under it, a function is called with the request URL, and null
 // answers 404 (an endpoint this SparkyFitness version doesn't have).
+// `puts` collects every PUT /api/data body; a PUT replaces the served state
+// and moves `rev` on, unless `conflictNext.n` is above 0, when it answers 409
+// with the current state and rev (openGym's stale-write answer).
 export async function startHarness({ state = fixtureState(), routes = {} } = {}) {
   const hits = new Map();
   const failNext = new Map();
   const sparky = { delayMs: 0, open: 0, peak: 0, zones: [] };
+  const puts = [];
+  const conflictNext = { n: 0 };
+  let rev = 1;
   const upstream = http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
     hits.set(pathname, (hits.get(pathname) || 0) + 1);
@@ -100,7 +106,21 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
       if (body === null) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end('{"error":"Not found"}'); }
       return json(typeof body === 'function' ? body(new URL(req.url, 'http://x')) : body);
     }
-    if (pathname === '/api/data') return json({ state, rev: 1 });
+    if (pathname === '/api/data' && req.method === 'PUT') {
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      puts.push(body);
+      if (conflictNext.n > 0) {
+        conflictNext.n--;
+        res.writeHead(409, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ error: 'conflict', rev, state }));
+      }
+      state = body.state;
+      rev++;
+      return json({ ok: true, ts: null, rev });
+    }
+    if (pathname === '/api/data') return json({ state, rev });
     if (pathname === '/api/me') return json({});
     if (pathname.startsWith('/api/media/')) { res.writeHead(200, { 'content-type': 'image/jpeg' }); return res.end(JPEG); }
     if (pathname === '/sparky/exercise-entries/by-date') {
@@ -147,5 +167,5 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
     await client.close();
     await new Promise((resolve) => upstream.close(resolve));
   };
-  return { client, call, callJson, hits, failNext, sparky, close };
+  return { client, call, callJson, hits, failNext, sparky, puts, conflictNext, close };
 }
