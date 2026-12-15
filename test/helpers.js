@@ -80,13 +80,18 @@ function fixtureExerciseEntries() {
 // and moves `rev` on, unless `conflictNext.n` is above 0, when it answers 409
 // with the current state and rev (openGym's stale-write answer). A
 // `conflictNext.state`/`.rev` set as well stands for another device's write:
-// it becomes the stored state the 409 answers with.
-export async function startHarness({ state = fixtureState(), routes = {} } = {}) {
+// it becomes the stored state the 409 answers with. A PUT puts back the
+// top-level keys it left out, as openGym does for a writer that doesn't
+// stamp; `dropNextPut.n` stores the write and then drops the connection
+// unanswered. `stored()` is the state as the fake openGym now holds it.
+// `writeTools` is passed to buildServer().
+export async function startHarness({ state = fixtureState(), routes = {}, writeTools = false } = {}) {
   const hits = new Map();
   const failNext = new Map();
   const sparky = { delayMs: 0, open: 0, peak: 0, zones: [] };
   const puts = [];
   const conflictNext = { n: 0 };
+  const dropNextPut = { n: 0 };
   let rev = 1;
   const upstream = http.createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://x');
@@ -120,8 +125,13 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
         res.writeHead(409, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ error: 'conflict', rev, state }));
       }
+      // openGym's keepUnknown (api/sync-stamps.js): for a writer that sends
+      // no `stamped`, a top-level key it left out is put back from the
+      // stored copy, since it can't have removed what it never knew.
+      if (body.stamped !== true) for (const k of Object.keys(state)) if (!(k in body.state)) body.state[k] = state[k];
       state = body.state;
       rev++;
+      if (dropNextPut.n > 0) { dropNextPut.n--; return res.socket.destroy(); }
       return json({ ok: true, ts: null, rev });
     }
     if (pathname === '/api/data') return json({ state, rev });
@@ -157,7 +167,7 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await buildServer().connect(serverSide);
+  await buildServer({ writeTools }).connect(serverSide);
   const client = new Client({ name: 'test', version: '0' });
   await client.connect(clientSide);
 
@@ -173,5 +183,6 @@ export async function startHarness({ state = fixtureState(), routes = {} } = {})
   };
   // Serves `next` as openGym's stored state from now on, at `nextRev`.
   const setState = (next, nextRev = 1) => { state = next; rev = nextRev; };
-  return { client, call, callJson, hits, failNext, sparky, puts, conflictNext, setState, close };
+  const stored = () => state;
+  return { client, call, callJson, hits, failNext, sparky, puts, conflictNext, dropNextPut, setState, stored, close };
 }

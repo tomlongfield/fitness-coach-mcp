@@ -29,7 +29,9 @@ registerOAuthRoutes(app);
 // This is the documented-safe pattern (and avoids CVE-2026-25536).
 app.post(config.mcpPath, requireAuth, async (req, res) => {
   try {
-    const server = buildServer();
+    // The write tool is this server's alone: in-process callers of
+    // buildServer() (fatviz) get the read-only set whatever the env says.
+    const server = buildServer({ writeTools: config.enableWriteTools });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
       transport.close();

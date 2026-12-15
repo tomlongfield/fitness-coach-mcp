@@ -329,8 +329,8 @@ touched. It's meant for rearranging a holiday week in conversation.
   and tries once more. openGym records the change per date, so a phone that
   syncs an older copy later doesn't undo it.
 
-Leave it unset for anything that imports `buildServer()` in-process and
-should stay read-only.
+Only the server itself offers it: anything that imports `buildServer()`
+in-process gets the read-only tools, whatever the environment says.
 
 ## 5. Put it behind a reverse proxy
 

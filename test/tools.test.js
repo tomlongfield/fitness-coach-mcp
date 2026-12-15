@@ -6,10 +6,8 @@ import { asJson, MAX_RESULT_CHARS } from '../lib/tools/shared.js';
 
 // With the opt-in write tool on, as the coach runs: the budget below counts
 // every tool the model can be given.
-process.env.ENABLE_WRITE_TOOLS = 'true';
-
 let h;
-before(async () => { h = await startHarness(); });
+before(async () => { h = await startHarness({ writeTools: true }); });
 after(async () => { await h.close(); });
 
 // Every tool takes these inputs and must answer without an error.

@@ -6,8 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startHarness, fixtureState } from './helpers.js';
 
-process.env.ENABLE_WRITE_TOOLS = 'true';
-
 const DAY = 86400e3;
 const isoDaysFromNow = (n) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
 const weekday = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
@@ -29,7 +27,7 @@ let backups;
 const backupFiles = () => (fs.existsSync(backups) ? fs.readdirSync(backups).filter((f) => f.endsWith('.json')) : []);
 
 before(async () => {
-  h = await startHarness({ state: state() });
+  h = await startHarness({ state: state(), writeTools: true });
   backups = path.join(process.env.DATA_DIR, 'opengym-backups');
 });
 after(async () => { await h.close(); });
@@ -37,6 +35,7 @@ beforeEach(() => {
   h.setState(state());
   h.puts.length = 0;
   h.conflictNext.n = 0;
+  h.dropNextPut.n = 0;
   delete h.conflictNext.state;
   delete h.conflictNext.rev;
   fs.rmSync(backups, { recursive: true, force: true });
@@ -63,13 +62,38 @@ test('several routines on one date write dayPlanIds', async () => {
 });
 
 test('an empty pick goes back to the weekly plan', async () => {
-  h.setState(state({ dayPlan: { [d1]: 'rest', [d2]: 'r2' }, dayPlanIds: { [d2]: ['r2', 'r1'] } }));
-  const r = await h.callJson('set_day_plan', { days: [{ date: d1 }, { date: d2, routineIds: ['r1'] }] });
-  const sent = h.puts[0].state;
-  assert.ok(!(d1 in sent.dayPlan));
-  assert.equal(sent.dayPlan[d2], 'r1');
-  assert.ok(!('dayPlanIds' in sent));
+  h.setState(state({ dayPlan: { [d1]: 'rest' } }));
+  const r = await h.callJson('set_day_plan', { days: [{ date: d1 }] });
+  assert.ok(!(d1 in h.stored().dayPlan));
   assert.equal(r.days[0].after.plannedBy, 'weekday');
+});
+
+// openGym puts back a top-level key a non-stamping writer leaves out, so
+// dropping the last date's list would bring that list back: what openGym
+// keeps, not what was sent, is what must hold one routine.
+for (const [name, day, routines] of [
+  ['one routine', { date: d2, routineIds: ['r1'] }, ['r1']],
+  ['a rest day', { date: d2, rest: true }, []],
+  ['the weekly plan', { date: d2 }, []],
+]) {
+  test(`a several-routine date changed to ${name} stays changed in openGym`, async () => {
+    h.setState(state({ dayPlan: { [d2]: 'r1' }, dayPlanIds: { [d2]: ['r1', 'r2'] } }));
+    await h.callJson('set_day_plan', { days: [day] });
+    assert.ok(!h.stored().dayPlanIds?.[d2], JSON.stringify(h.stored().dayPlanIds));
+    const sched = await h.callJson('get_weekly_schedule');
+    assert.deepEqual(sched.next7Days.find((d) => d.date === d2).routines.map((x) => x.id), routines);
+  });
+}
+
+test('a write openGym took but never confirmed says it may have gone through', async () => {
+  await h.callJson('get_weekly_schedule');
+  h.dropNextPut.n = 1;
+  const r = await h.call('set_day_plan', { days: [{ date: d1, rest: true }] });
+  assert.ok(r.isError);
+  assert.match(r.content[0].text, /may have gone through/);
+  assert.match(r.content[0].text, /get_weekly_schedule/);
+  const sched = await h.callJson('get_weekly_schedule');
+  assert.equal(sched.next7Days.find((d) => d.date === d1).plannedBy, 'rest_override');
 });
 
 test('refuses the whole batch on one bad date', async () => {

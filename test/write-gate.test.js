@@ -1,16 +1,18 @@
-// Write tools stay off unless ENABLE_WRITE_TOOLS=true: the public template
-// is read-only by default, and fatviz's in-process server never writes.
+// Write tools are only for the server itself (server.js passes
+// ENABLE_WRITE_TOOLS through): buildServer() with no options is read-only
+// whatever the environment says, because fatviz imports it in-process and
+// its service loads the connector's own .env.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startHarness } from './helpers.js';
 
-delete process.env.ENABLE_WRITE_TOOLS;
+process.env.ENABLE_WRITE_TOOLS = 'true';
 
 let h;
 before(async () => { h = await startHarness(); });
 after(async () => { await h.close(); });
 
-test('set_day_plan is not offered without ENABLE_WRITE_TOOLS', async () => {
+test('buildServer() leaves set_day_plan out even with ENABLE_WRITE_TOOLS set', async () => {
   const { tools } = await h.client.listTools();
   assert.ok(!tools.some((t) => t.name === 'set_day_plan'));
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint === true));
