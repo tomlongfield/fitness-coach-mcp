@@ -173,6 +173,24 @@ test('openGym\'s own copy of a workout in Apple Health is marked, and not counte
   assert.equal(w.watchStrengthDurationMin, 25);
 });
 
+test('a run carries what the Watch measured of it; figures it did not measure are left out', async () => {
+  const { summarizeActivitySession } = await import('../lib/tools/activity.js');
+  const run = {
+    entry_date: '2026-12-16', name: 'Running', exercise_snapshot: { category: 'Cardio' }, duration_minutes: 30.05, calories_burned: 322.2,
+    distance: 3.05, avg_heart_rate: 137, max_heart_rate: 170, steps: 3430, avg_speed_mps: 1.69, avg_moving_speed_mps: 1.69, max_speed_mps: 3.34,
+    moving_time_seconds: 1797, elevation_gain_meters: 20.46, elevation_loss_meters: 17.76, stride_length_cm: 93.8, ground_contact_time_ms: 351.2,
+    vertical_oscillation_mm: 93.7, avg_cadence: null, avg_power_watts: null,
+  };
+  const s = summarizeActivitySession(run);
+  assert.deepEqual(
+    { steps: s.steps, avgSpeedKmh: s.avgSpeedKmh, maxSpeedKmh: s.maxSpeedKmh, paceMinPerKm: s.paceMinPerKm, elevationGainM: s.elevationGainM, elevationLossM: s.elevationLossM, strideLengthCm: s.strideLengthCm, groundContactMs: s.groundContactMs, verticalOscillationMm: s.verticalOscillationMm },
+    { steps: 3430, avgSpeedKmh: 6.1, maxSpeedKmh: 12, paceMinPerKm: 9.86, elevationGainM: 20, elevationLossM: 18, strideLengthCm: 94, groundContactMs: 351, verticalOscillationMm: 94 },
+  );
+  for (const k of ['avgCadenceSpm', 'avgPowerW']) assert.ok(!(k in s), k);
+  const gym = summarizeActivitySession({ entry_date: '2026-12-16', name: 'Traditional Strength Training', duration_minutes: 50, calories_burned: 200, avg_speed_mps: 0, steps: null });
+  for (const k of ['avgSpeedKmh', 'paceMinPerKm', 'steps']) assert.ok(!(k in gym), k);
+});
+
 test('a top set tied on weight and reps reads the hardest RPE, and a per-side one keeps its row\'s', async () => {
   const { topSetOf } = await import('../lib/tools/workouts.js');
   const tied = [{ w: 45, r: 10, rpe: 8.5, done: true }, { w: 45, r: 10, rpe: 9.5, done: true }, { w: 45, r: 10, rpe: 9, done: true }];
