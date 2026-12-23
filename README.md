@@ -100,6 +100,9 @@ training and nutrition data instead of you pasting it in:
   `get_exercise_history` gives each estimated 1RM its range. A routine's
   note comes through, and `preview_next_session` names the date's other
   routines in `alsoPlanned`.
+- `get_weekly_schedule` also gives the earlier days of this week as they were
+  planned (`earlierThisWeek`, fixed weekdays only): a session swapped or rested
+  in openGym for one date stays that way once the day has passed.
 - Across the openGym tools, volume and top sets count work sets only:
   warm-up sets are left out, drop-set drops are included, and unilateral
   sets logged per side are read one side at a time, the same as openGym's
