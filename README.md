@@ -290,12 +290,17 @@ local browser UI) — it can drive the OAuth flow and list your tools, and
 it's a much faster feedback loop than debugging through Claude's connector
 UI. Point it at your `PUBLIC_URL` with transport type "Streamable HTTP" and
 hit Connect; it'll walk through discovery, registration, and the
-`/authorize` login page (enter your `MCP_PASSWORD`) automatically. Both
-Claude Code's and MCP Inspector's loopback OAuth callback conventions
-(`/callback` and `/oauth/callback` respectively) are already allowlisted in
-`lib/config.js`, so this should work without any config changes. A
-different MCP client using a different loopback path would need adding
-there — see `isAllowedRedirect` in `lib/config.js`.
+`/authorize` login page (enter your `MCP_PASSWORD`) automatically. The
+loopback OAuth callback conventions used by Claude Code (`/callback`),
+MCP Inspector (`/oauth/callback`), and DeepSeek Harness
+(`/mcp/oauth/callback/<sha256>`) are allowlisted in `lib/config.js`, so
+these work without config changes. The DeepSeek Harness path is matched
+exactly: a loopback host plus `/mcp/oauth/callback/` and 64 lowercase hex
+characters, the SHA-256 of its credential key. For example,
+`http://127.0.0.1:3080/mcp/oauth/callback/<64-hex-digits>` is accepted.
+A different MCP client using another loopback path would need adding
+there — see `isAllowedRedirect` in `lib/config.js`; the accepted callback
+forms are covered by `test/oauth-redirect.test.js`.
 
 ## Optional: local extensions
 
@@ -562,9 +567,11 @@ with your own actual context.
   routes (step 5), not just `/mcp`. A common failure mode is only proxying
   `/mcp` and leaving OAuth discovery 404ing at the origin.
 - **`invalid_redirect_uri` (400) on `/register`** — the client's loopback
-  callback path isn't in `ALLOWED_LOOPBACK_PATHS` in `lib/config.js`. Claude
-  Code and MCP Inspector's conventions are both allowlisted already; a
-  different client may use a different path and need adding there.
+  callback path isn't allowlisted in `lib/config.js`. Claude Code
+  (`/callback`), MCP Inspector (`/oauth/callback`), and DeepSeek Harness
+  (`/mcp/oauth/callback/<64 lowercase hex>`) are allowlisted already; a
+  different client may use a different path and need adding there. Run
+  `node --test test/oauth-redirect.test.js` after changing the allowlist.
 - **openGym or SparkyFitness tool calls fail even though the credential is
   valid** — if this server is co-located with the target service and its
   `*_BASE_URL` points at that service's public HTTPS URL, check whether the
